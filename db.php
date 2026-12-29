@@ -34,15 +34,7 @@ try {
     echo json_encode([
         'success' => false,
         'message' => 'Database connection failed. Please make sure MySQL is running and db.php settings are correct.',
-        'data' => null,
-        'meta' => [
-            'action' => 'connect',
-            'status' => 500,
-            'sql' => null,
-            'params' => [],
-            'affected_rows' => 0,
-            'duration_ms' => 0
-        ]
+        'data' => null
     ]);
     exit;
 }

@@ -155,7 +155,7 @@
         /* Login View */
         .login-wrap {
             max-width: 440px;
-            margin: 18px auto 0;
+            margin: 56px auto 0;
         }
         .card {
             background: var(--surface);
@@ -380,116 +380,6 @@
             font-size: 14px;
         }
 
-        /* SQL Query Inspector */
-        .inspector-card { margin-top: 20px; overflow: hidden; }
-        .inspector-toggle {
-            width: 100%;
-            background: #0f172a;
-            color: #f8fafc;
-            border: none;
-            border-radius: 0;
-            padding: 13px 18px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            text-align: left;
-            cursor: pointer;
-        }
-        .inspector-toggle:hover { background: #1e293b; }
-        .inspector-title {
-            display: inline-flex;
-            align-items: center;
-            gap: 10px;
-            font-size: 14px;
-            font-weight: 600;
-        }
-        .log-count {
-            background: #334155;
-            color: #e2e8f0;
-            font-size: 11px;
-            padding: 2px 8px;
-            border-radius: 999px;
-        }
-        .inspector-body {
-            background: #0f172a;
-            color: #e2e8f0;
-            border-top: 1px solid #1e293b;
-            padding: 14px 18px 18px;
-        }
-        .inspector-actions {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 12px;
-            font-size: 12px;
-            color: #94a3b8;
-            gap: 10px;
-        }
-        .inspector-actions button {
-            background: #1e293b;
-            color: #e2e8f0;
-            border-color: #334155;
-            font-size: 12px;
-            padding: 5px 10px;
-        }
-        .inspector-actions button:hover { background: #334155; }
-        .log-list {
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            max-height: 360px;
-            overflow-y: auto;
-        }
-        .log-empty {
-            color: #64748b;
-            font-size: 13px;
-            padding: 8px 0;
-        }
-        .log-entry {
-            background: #1e293b;
-            border: 1px solid #334155;
-            border-radius: 8px;
-            padding: 10px 12px;
-            font-size: 12px;
-        }
-        .log-meta-row {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 8px;
-            margin-bottom: 6px;
-        }
-        .badge {
-            font-size: 11px;
-            font-weight: 700;
-            padding: 2px 7px;
-            border-radius: 4px;
-            text-transform: uppercase;
-            letter-spacing: 0.03em;
-        }
-        .badge-action { background: #312e81; color: #c7d2fe; }
-        .badge-ok { background: #14532d; color: #86efac; }
-        .badge-warn { background: #78350f; color: #fde68a; }
-        .badge-err { background: #7f1d1d; color: #fca5a5; }
-        .log-stat { color: #94a3b8; }
-        .log-sql {
-            font-family: Consolas, "Courier New", monospace;
-            background: #020617;
-            color: #93c5fd;
-            padding: 7px 10px;
-            border-radius: 6px;
-            overflow-x: auto;
-            white-space: pre-wrap;
-            word-break: break-word;
-            margin-bottom: 5px;
-        }
-        .log-params {
-            font-family: Consolas, "Courier New", monospace;
-            color: #cbd5e1;
-            word-break: break-word;
-        }
-        .log-params span { color: #94a3b8; }
-
         /* Modals */
         .modal-backdrop {
             position: fixed;
@@ -643,7 +533,7 @@
 
             <div class="demo-hint">
                 <strong>Demo account:</strong> <code>aarav@example.com</code> / <code>pass1234</code><br>
-                Try a wrong password too to inspect the HTTP <code>401</code> response in the SQL log below.
+                Try a wrong password too to see the server-side validation error.
             </div>
         </div>
     </section>
@@ -726,26 +616,6 @@
             <div id="tableEmptyState" class="empty-state hidden">No matching student records found.</div>
         </section>
     </section>
-
-    <!-- SHARED COLLAPSIBLE LIVE SQL QUERY INSPECTOR -->
-    <section class="card inspector-card" aria-label="Live SQL Query Inspector">
-        <button type="button" class="inspector-toggle" id="inspectorToggleBtn" aria-expanded="false">
-            <span class="inspector-title">
-                <span>Live SQL Query Inspector</span>
-                <span class="log-count" id="logCountBadge">0 queries</span>
-            </span>
-            <span id="inspectorChevron">Show ▼</span>
-        </button>
-        <div class="inspector-body hidden" id="inspectorBody">
-            <div class="inspector-actions">
-                <span>Shows the latest parameterized SQL queries, masked parameters, HTTP status, affected rows, and timing.</span>
-                <button type="button" id="clearLogBtn">Clear Log</button>
-            </div>
-            <div class="log-list" id="sqlLogList">
-                <div class="log-empty">No queries recorded yet. Try logging in or managing records!</div>
-            </div>
-        </div>
-    </section>
 </div>
 
 <!-- ADD / EDIT STUDENT MODAL -->
@@ -820,16 +690,13 @@
 <script>
     // Standardized API endpoint — future Flask / Node.js connectors can implement the same contract.
     const API_URL = 'api.php';
-    const MAX_LOG_ENTRIES = 25;
 
     const state = {
         currentUser: null,
         students: [],
         modalMode: 'create', // 'create' | 'edit'
         pendingDelete: null,
-        searchTimer: null,
-        logs: [],
-        inspectorOpen: false
+        searchTimer: null
     };
 
     // Element references
@@ -849,12 +716,6 @@
     const statCS = document.getElementById('statCS');
     const statIT = document.getElementById('statIT');
     const statEC = document.getElementById('statEC');
-
-    const inspectorToggleBtn = document.getElementById('inspectorToggleBtn');
-    const inspectorBody = document.getElementById('inspectorBody');
-    const inspectorChevron = document.getElementById('inspectorChevron');
-    const logCountBadge = document.getElementById('logCountBadge');
-    const sqlLogList = document.getElementById('sqlLogList');
 
     const studentModalBackdrop = document.getElementById('studentModalBackdrop');
     const studentModalTitle = document.getElementById('studentModalTitle');
@@ -927,90 +788,7 @@
         return 'dept-pill dept-ec';
     }
 
-    // --- SQL Query Inspector ---
-    function setInspectorOpen(open) {
-        state.inspectorOpen = open;
-        inspectorBody.classList.toggle('hidden', !open);
-        inspectorToggleBtn.setAttribute('aria-expanded', String(open));
-        inspectorChevron.textContent = open ? 'Hide ▲' : 'Show ▼';
-    }
-
-    function recordSqlLog(action, payload) {
-        const meta = payload && payload.meta ? payload.meta : null;
-        if (!meta) return;
-
-        state.logs.unshift({
-            time: new Date().toLocaleTimeString(),
-            action: (meta.action || action).toUpperCase(),
-            status: meta.status || 0,
-            sql: meta.sql || '-- No SQL executed (request rejected by validation or auth)',
-            params: Array.isArray(meta.params) ? meta.params : [],
-            affectedRows: meta.affected_rows ?? 0,
-            durationMs: meta.duration_ms ?? 0,
-            message: payload.message || ''
-        });
-
-        if (state.logs.length > MAX_LOG_ENTRIES) {
-            state.logs.pop();
-        }
-        renderSqlLogs();
-    }
-
-    function renderSqlLogs() {
-        const count = state.logs.length;
-        logCountBadge.textContent = `${count} ${count === 1 ? 'query' : 'queries'}`;
-        sqlLogList.textContent = '';
-
-        if (count === 0) {
-            const empty = document.createElement('div');
-            empty.className = 'log-empty';
-            empty.textContent = 'No queries recorded yet. Try logging in or managing records!';
-            sqlLogList.appendChild(empty);
-            return;
-        }
-
-        state.logs.forEach((entry) => {
-            const card = document.createElement('div');
-            card.className = 'log-entry';
-
-            const metaRow = document.createElement('div');
-            metaRow.className = 'log-meta-row';
-
-            const actionBadge = document.createElement('span');
-            actionBadge.className = 'badge badge-action';
-            actionBadge.textContent = entry.action;
-
-            const statusBadge = document.createElement('span');
-            const statusClass = entry.status >= 500
-                ? 'badge-err'
-                : entry.status >= 400
-                    ? 'badge-warn'
-                    : 'badge-ok';
-            statusBadge.className = `badge ${statusClass}`;
-            statusBadge.textContent = `HTTP ${entry.status}`;
-
-            const stats = document.createElement('span');
-            stats.className = 'log-stat';
-            stats.textContent = `${entry.affectedRows} row${entry.affectedRows === 1 ? '' : 's'} · ${entry.durationMs} ms · ${entry.time}`;
-
-            metaRow.append(actionBadge, statusBadge, stats);
-
-            const sqlBlock = document.createElement('div');
-            sqlBlock.className = 'log-sql';
-            sqlBlock.textContent = entry.sql;
-
-            const paramsBlock = document.createElement('div');
-            paramsBlock.className = 'log-params';
-            const paramsLabel = document.createElement('span');
-            paramsLabel.textContent = 'Params: ';
-            paramsBlock.append(paramsLabel, document.createTextNode(JSON.stringify(entry.params)));
-
-            card.append(metaRow, sqlBlock, paramsBlock);
-            sqlLogList.appendChild(card);
-        });
-    }
-
-    // --- API Helper (handles network errors & logs SQL metadata) ---
+    // --- API Helper (handles network errors cleanly) ---
     async function callApi(action, fields = {}) {
         if (isFileProtocol) {
             return {
@@ -1019,8 +797,7 @@
                 data: {
                     success: false,
                     message: 'Please open this page through http://localhost/mysql-case-study/ (not file://).',
-                    data: null,
-                    meta: null
+                    data: null
                 }
             };
         }
@@ -1044,13 +821,8 @@
                 payload = {
                     success: false,
                     message: `Unexpected server response (HTTP ${response.status}).`,
-                    data: null,
-                    meta: null
+                    data: null
                 };
-            }
-
-            if (payload && payload.meta) {
-                recordSqlLog(action, payload);
             }
 
             return { ok: response.ok, status: response.status, data: payload };
@@ -1061,8 +833,7 @@
                 data: {
                     success: false,
                     message: 'Cannot reach api.php. Make sure Apache and MySQL are running on localhost.',
-                    data: null,
-                    meta: null
+                    data: null
                 }
             };
         }
@@ -1279,15 +1050,6 @@
 
     document.getElementById('toggleModalPassword').addEventListener('click', (e) => {
         togglePasswordVisibility(studentPasswordInput, e.currentTarget);
-    });
-
-    inspectorToggleBtn.addEventListener('click', () => {
-        setInspectorOpen(!state.inspectorOpen);
-    });
-
-    document.getElementById('clearLogBtn').addEventListener('click', () => {
-        state.logs = [];
-        renderSqlLogs();
     });
 
     // Login Submit

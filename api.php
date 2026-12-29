@@ -6,15 +6,7 @@
  * {
  *   "success": true | false,
  *   "message": "Human-readable status message",
- *   "data": { ... } | null,
- *   "meta": {
- *     "action": "login|logout|me|list|create|update|delete",
- *     "status": 200,
- *     "sql": "Parameterized SQL query executed",
- *     "params": ["masked", "parameters"],
- *     "affected_rows": 1,
- *     "duration_ms": 1.24
- *   }
+ *   "data": { ... } | null
  * }
  */
 
@@ -41,31 +33,15 @@ const ALLOWED_DEPARTMENTS = [
 /**
  * Send a consistent JSON response and stop execution.
  */
-function send_json(int $status, bool $success, string $message, $data = null, array $meta = []): void
+function send_json(int $status, bool $success, string $message, $data = null): void
 {
     http_response_code($status);
     echo json_encode([
         'success' => $success,
         'message' => $message,
-        'data' => $data,
-        'meta' => array_merge([
-            'action' => $_POST['action'] ?? '',
-            'status' => $status,
-            'sql' => null,
-            'params' => [],
-            'affected_rows' => 0,
-            'duration_ms' => 0
-        ], $meta)
+        'data' => $data
     ]);
     exit;
-}
-
-/**
- * Measure elapsed milliseconds since a microtime(true) timestamp.
- */
-function elapsed_ms(float $start): float
-{
-    return round((microtime(true) - $start) * 1000, 2);
 }
 
 /**
@@ -140,37 +116,20 @@ $action = trim($_POST['action'] ?? '');
 // 1. CHECK CURRENT SESSION (me)
 if ($action === 'me') {
     if (empty($_SESSION['user_id'])) {
-        send_json(200, true, 'No active session.', ['user' => null], [
-            'sql' => '-- No active session cookie (no SQL query needed)',
-            'params' => [],
-            'affected_rows' => 0
-        ]);
+        send_json(200, true, 'No active session.', ['user' => null]);
     }
 
     $userId = (int) $_SESSION['user_id'];
-    $sql = 'SELECT id, full_name, email, department FROM users WHERE id = ?';
-    $start = microtime(true);
-    $stmt = $pdo->prepare($sql);
+    $stmt = $pdo->prepare('SELECT id, full_name, email, department FROM users WHERE id = ?');
     $stmt->execute([$userId]);
     $user = $stmt->fetch();
-    $duration = elapsed_ms($start);
 
     if (!$user) {
         destroy_session();
-        send_json(200, true, 'Session expired (user no longer exists).', ['user' => null], [
-            'sql' => $sql,
-            'params' => [$userId],
-            'affected_rows' => 0,
-            'duration_ms' => $duration
-        ]);
+        send_json(200, true, 'Session expired (user no longer exists).', ['user' => null]);
     }
 
-    send_json(200, true, 'Active session restored.', ['user' => $user], [
-        'sql' => $sql,
-        'params' => [$userId],
-        'affected_rows' => 1,
-        'duration_ms' => $duration
-    ]);
+    send_json(200, true, 'Active session restored.', ['user' => $user]);
 }
 
 // 2. LOGIN (SELECT by email + password_verify)
@@ -185,21 +144,13 @@ if ($action === 'login') {
         send_json(400, false, 'Please enter a valid email address.');
     }
 
-    $sql = 'SELECT id, full_name, email, password, department FROM users WHERE email = ?';
-    $start = microtime(true);
-    $stmt = $pdo->prepare($sql);
+    $stmt = $pdo->prepare('SELECT id, full_name, email, password, department FROM users WHERE email = ?');
     $stmt->execute([$email]);
     $userRow = $stmt->fetch();
-    $duration = elapsed_ms($start);
 
     // password_verify() safely compares the plain input against the stored bcrypt hash
     if (!$userRow || !password_verify($password, $userRow['password'])) {
-        send_json(401, false, 'Validation failed: Invalid email or password.', null, [
-            'sql' => $sql,
-            'params' => [$email],
-            'affected_rows' => $userRow ? 1 : 0,
-            'duration_ms' => $duration
-        ]);
+        send_json(401, false, 'Validation failed: Invalid email or password.');
     }
 
     // Regenerate session ID on login to prevent session fixation attacks
@@ -214,22 +165,13 @@ if ($action === 'login') {
         'department' => $userRow['department']
     ];
 
-    send_json(200, true, 'Login verified with password_verify() against MySQL!', ['user' => $safeUser], [
-        'sql' => $sql . ' -- then password_verify(input, hash)',
-        'params' => [$email],
-        'affected_rows' => 1,
-        'duration_ms' => $duration
-    ]);
+    send_json(200, true, 'Login verified against MySQL database!', ['user' => $safeUser]);
 }
 
 // 3. LOGOUT (destroy PHP session)
 if ($action === 'logout') {
     destroy_session();
-    send_json(200, true, 'Logged out successfully.', null, [
-        'sql' => '-- Server session cleared (no SQL query needed)',
-        'params' => [],
-        'affected_rows' => 0
-    ]);
+    send_json(200, true, 'Logged out successfully.');
 }
 
 // All actions below require an authenticated session
@@ -263,21 +205,14 @@ if ($action === 'list') {
     }
     $sql .= ' ORDER BY id DESC';
 
-    $start = microtime(true);
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $students = $stmt->fetchAll();
     $stats = fetch_stats($pdo);
-    $duration = elapsed_ms($start);
 
     send_json(200, true, 'Students loaded from MySQL.', [
         'students' => $students,
         'stats' => $stats
-    ], [
-        'sql' => $sql,
-        'params' => $params,
-        'affected_rows' => count($students),
-        'duration_ms' => $duration
     ]);
 }
 
@@ -305,36 +240,21 @@ if ($action === 'create') {
     }
 
     $passwordHash = password_hash($password, PASSWORD_DEFAULT);
-    $sql = 'INSERT INTO users (full_name, email, password, department) VALUES (?, ?, ?, ?)';
-    $start = microtime(true);
 
     try {
-        $stmt = $pdo->prepare($sql);
+        $stmt = $pdo->prepare('INSERT INTO users (full_name, email, password, department) VALUES (?, ?, ?, ?)');
         $stmt->execute([$fullName, $email, $passwordHash, $department]);
         $newId = (int) $pdo->lastInsertId();
-        $affected = $stmt->rowCount();
-        $duration = elapsed_ms($start);
 
-        send_json(201, true, 'Student stored in MySQL successfully (password hashed with bcrypt)!', [
+        send_json(201, true, 'Student stored in MySQL successfully!', [
             'id' => $newId,
             'full_name' => $fullName,
             'email' => $email,
             'department' => $department
-        ], [
-            'sql' => $sql,
-            'params' => [$fullName, $email, '[bcrypt hash]', $department],
-            'affected_rows' => $affected,
-            'duration_ms' => $duration
         ]);
     } catch (PDOException $e) {
-        $duration = elapsed_ms($start);
         if ((string) $e->getCode() === '23000') {
-            send_json(409, false, 'Email already exists in database (SQLSTATE 23000).', null, [
-                'sql' => $sql,
-                'params' => [$fullName, $email, '[bcrypt hash]', $department],
-                'affected_rows' => 0,
-                'duration_ms' => $duration
-            ]);
+            send_json(409, false, 'Email already exists in database.');
         }
         error_log('Create student failed: ' . $e->getMessage());
         send_json(500, false, 'Failed to store student record.');
@@ -372,30 +292,19 @@ if ($action === 'update') {
     $checkStmt = $pdo->prepare('SELECT id FROM users WHERE id = ?');
     $checkStmt->execute([$id]);
     if (!$checkStmt->fetch()) {
-        send_json(404, false, 'Student record not found.', null, [
-            'sql' => 'SELECT id FROM users WHERE id = ?',
-            'params' => [$id],
-            'affected_rows' => 0
-        ]);
+        send_json(404, false, 'Student record not found.');
     }
 
-    if ($password !== '') {
-        $passwordHash = password_hash($password, PASSWORD_DEFAULT);
-        $sql = 'UPDATE users SET full_name = ?, email = ?, password = ?, department = ? WHERE id = ?';
-        $execParams = [$fullName, $email, $passwordHash, $department, $id];
-        $displayParams = [$fullName, $email, '[bcrypt hash]', $department, $id];
-    } else {
-        $sql = 'UPDATE users SET full_name = ?, email = ?, department = ? WHERE id = ?';
-        $execParams = [$fullName, $email, $department, $id];
-        $displayParams = [$fullName, $email, $department, $id];
-    }
-
-    $start = microtime(true);
     try {
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($execParams);
+        if ($password !== '') {
+            $passwordHash = password_hash($password, PASSWORD_DEFAULT);
+            $stmt = $pdo->prepare('UPDATE users SET full_name = ?, email = ?, password = ?, department = ? WHERE id = ?');
+            $stmt->execute([$fullName, $email, $passwordHash, $department, $id]);
+        } else {
+            $stmt = $pdo->prepare('UPDATE users SET full_name = ?, email = ?, department = ? WHERE id = ?');
+            $stmt->execute([$fullName, $email, $department, $id]);
+        }
         $affected = $stmt->rowCount();
-        $duration = elapsed_ms($start);
 
         $updatedUser = [
             'id' => $id,
@@ -411,21 +320,10 @@ if ($action === 'update') {
         send_json(200, true, $message, [
             'student' => $updatedUser,
             'is_current_user' => ($id === $currentUserId)
-        ], [
-            'sql' => $sql,
-            'params' => $displayParams,
-            'affected_rows' => $affected,
-            'duration_ms' => $duration
         ]);
     } catch (PDOException $e) {
-        $duration = elapsed_ms($start);
         if ((string) $e->getCode() === '23000') {
-            send_json(409, false, 'Email already belongs to another student (SQLSTATE 23000).', null, [
-                'sql' => $sql,
-                'params' => $displayParams,
-                'affected_rows' => 0,
-                'duration_ms' => $duration
-            ]);
+            send_json(409, false, 'Email already belongs to another student.');
         }
         error_log('Update student failed: ' . $e->getMessage());
         send_json(500, false, 'Failed to update student record.');
@@ -443,28 +341,14 @@ if ($action === 'delete') {
         send_json(400, false, 'You cannot delete your own currently logged-in account.');
     }
 
-    $sql = 'DELETE FROM users WHERE id = ?';
-    $start = microtime(true);
-    $stmt = $pdo->prepare($sql);
+    $stmt = $pdo->prepare('DELETE FROM users WHERE id = ?');
     $stmt->execute([$id]);
-    $affected = $stmt->rowCount();
-    $duration = elapsed_ms($start);
 
-    if ($affected === 0) {
-        send_json(404, false, 'Student record not found.', null, [
-            'sql' => $sql,
-            'params' => [$id],
-            'affected_rows' => 0,
-            'duration_ms' => $duration
-        ]);
+    if ($stmt->rowCount() === 0) {
+        send_json(404, false, 'Student record not found.');
     }
 
-    send_json(200, true, 'Student record deleted from MySQL.', ['deleted_id' => $id], [
-        'sql' => $sql,
-        'params' => [$id],
-        'affected_rows' => $affected,
-        'duration_ms' => $duration
-    ]);
+    send_json(200, true, 'Student record deleted from MySQL.', ['deleted_id' => $id]);
 }
 
 send_json(400, false, 'Invalid request action.');

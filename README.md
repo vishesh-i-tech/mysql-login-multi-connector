@@ -2,7 +2,7 @@
 
 A beginner-friendly learning repository and interactive case study showing how to connect an HTML web app to a MySQL database using different backend connectors.
 
-Currently implemented: **PHP (PDO)** — upgraded into a **single-page Login & Full CRUD Learning Lab** with persistent DB connections, `password_hash()` / `password_verify()`, PHP `$_SESSION` auth, search & department filtering, summary stats (`COUNT` / `GROUP BY`), and a **Live SQL Query Inspector**.
+Currently implemented: **PHP (PDO)** — a **single-page Login & Full CRUD Learning Lab** with persistent DB connections, `password_hash()` / `password_verify()`, PHP `$_SESSION` auth, search & department filtering, and summary stats (`COUNT` / `GROUP BY`).
 
 > **Roadmap:** Additional connectors (Python Flask, Node.js) will implement the same JSON API contract so the same HTML frontend can plug into any backend stack.
 
@@ -31,7 +31,6 @@ Currently implemented: **PHP (PDO)** — upgraded into a **single-page Login & F
   - **Update (`UPDATE`):** Edit modal for Name, Email, Department, and optional password reset (leaves existing hash untouched if blank).
   - **Delete (`DELETE`):** Confirmation modal showing the exact `DELETE` SQL preview; blocks deleting your own active account.
 - **Summary Stats Cards:** Real-time counts from SQL aggregates (`COUNT(*)` and `GROUP BY department`).
-- **Live SQL Query Inspector:** Collapsible bottom panel displaying the parameterized SQL template, masked parameters, HTTP status code, affected rows, and execution time (`ms`).
 - **Persistent Connection:** Uses `PDO::ATTR_PERSISTENT => true` so PHP reuses the MySQL connection across requests on `localhost` (as long as the MySQL service is running in the background).
 - **Beginner-Friendly Safeguards:** Automatic `file://` warning banner, `try/catch` fetch error handling, toast alerts, and XSS-safe DOM rendering (`textContent`).
 
@@ -53,8 +52,8 @@ Currently implemented: **PHP (PDO)** — upgraded into a **single-page Login & F
 mysql-login-multi-connector/
 ├── assets/
 │   └── php-pdo-architecture.png   # PHP PDO connector architecture diagram
-├── index.html                     # Single-page Login + CRUD Dashboard + Live SQL Inspector
-├── api.php                        # POST API endpoint (sessions, CRUD, validation, SQL meta)
+├── index.html                     # Single-page Login + CRUD Dashboard
+├── api.php                        # POST API endpoint (sessions, CRUD, validation)
 ├── db.php                         # Persistent PHP PDO connector for MySQL
 ├── database.sql                   # SQL schema & bcrypt-hashed demo student records
 └── README.md                      # Documentation & setup guide
@@ -93,7 +92,7 @@ Instead of storing plain-text passwords like `pass1234` directly in MySQL:
       // Return HTTP 401
   }
   ```
-  Notice the SQL query looks up the user by **email only**, then PHP verifies the entered password against the stored bcrypt hash using `password_verify()`. Passwords and hashes are **never** sent back to the frontend or printed in the SQL Inspector.
+  Notice the SQL query looks up the user by **email only**, then PHP verifies the entered password against the stored bcrypt hash using `password_verify()`. Passwords and hashes are **never** sent back to the frontend.
 
 ### 3. Sessions (`$_SESSION`) & Protected Endpoints
 - On valid login, PHP calls `session_regenerate_id(true)` and stores `$_SESSION['user_id']` in an `HttpOnly`, `SameSite=Lax` session cookie.
@@ -101,10 +100,10 @@ Instead of storing plain-text passwords like `pass1234` directly in MySQL:
 - `list`, `create`, `update`, and `delete` all call `require_auth()` — unauthenticated requests receive HTTP `401`.
 - Clicking **Logout** destroys the server session and clears the cookie.
 
-### 4. Full CRUD & Live SQL Inspector (`api.php` + `index.html`)
+### 4. Full CRUD Flow (`api.php` + `index.html`)
 - Every user action sends a `POST` request with `FormData` to `api.php` via `fetch()`.
-- `api.php` validates inputs, runs native **prepared statements** (`?` placeholders), measures query duration in `ms`, and returns both the data and a `meta` object (`action`, `status`, `sql`, masked `params`, `affected_rows`, `duration_ms`).
-- `index.html` updates the table and summary stats safely using `document.createElement` + `textContent` (no `innerHTML` with database content) and appends the query to the collapsible **Live SQL Query Inspector**.
+- `api.php` validates inputs, runs native **prepared statements** (`?` placeholders), and returns a clean JSON response (`success`, `message`, `data`).
+- `index.html` updates the table and summary stats safely using `document.createElement` + `textContent` (no `innerHTML` with database content).
 
 ---
 
@@ -116,15 +115,7 @@ Every `POST` request to `api.php` accepts `action` and returns the same JSON env
 {
   "success": true,
   "message": "Students loaded from MySQL.",
-  "data": { "students": [], "stats": { "total": 3, "by_department": {} } },
-  "meta": {
-    "action": "list",
-    "status": 200,
-    "sql": "SELECT id, full_name, email, department FROM users ORDER BY id DESC",
-    "params": [],
-    "affected_rows": 3,
-    "duration_ms": 1.15
-  }
+  "data": { "students": [], "stats": { "total": 3, "by_department": {} } }
 }
 ```
 
@@ -211,12 +202,12 @@ Or simply drop/re-import [`database.sql`](database.sql) for a fresh demo table.
 
 | Test Case | Input / Action | Expected Result |
 |---|---|---|
-| **Valid Login** | `aarav@example.com` / `pass1234` | Opens dashboard, sets session cookie, SQL log shows `HTTP 200` |
-| **Wrong Password** | `aarav@example.com` / `wrongpass` | Error message, SQL log shows `HTTP 401` (password never leaked) |
+| **Valid Login** | `aarav@example.com` / `pass1234` | Opens dashboard and sets session cookie (`HTTP 200`) |
+| **Wrong Password** | `aarav@example.com` / `wrongpass` | Shows validation error (`HTTP 401`, password never leaked) |
 | **Page Refresh** | Press `F5` after logging in | Stays logged in via `action=me` session restore |
 | **Search & Filter** | Type `aarav` or select `Electronics` | Table filters live via `LIKE` / `department = ?` |
-| **Create Student** | Click `+ Add Student` and submit | `HTTP 201`, password stored as bcrypt hash (`[bcrypt hash]` in log) |
-| **Duplicate Email** | Add a student using `aarav@example.com` | `HTTP 409` (`SQLSTATE 23000`) shown inside the modal |
+| **Create Student** | Click `+ Add Student` and submit | `HTTP 201`, password stored as bcrypt hash in MySQL |
+| **Duplicate Email** | Add a student using `aarav@example.com` | `HTTP 409` error shown inside the modal |
 | **Update Student** | Click `Edit`, change dept, leave password blank | `HTTP 200`, existing bcrypt hash preserved untouched |
 | **Delete Self** | Look at your own `"You"` row | Delete button disabled (backend also blocks with `HTTP 400`) |
 | **Delete Other Student** | Click `Delete` on another row → confirm | `HTTP 200`, row removed, summary stats update immediately |
@@ -229,7 +220,7 @@ Or simply drop/re-import [`database.sql`](database.sql) for a fresh demo table.
 - **bcrypt password hashing** via `password_hash()` / `password_verify()`.
 - **Session hardening** via `HttpOnly`, `SameSite=Lax`, and `session_regenerate_id(true)`.
 - **No XSS** — all DB-sourced values are inserted via `textContent`, never `innerHTML`.
-- **No secret leakage** — passwords/hashes are never returned in API responses or SQL Inspector params; raw PDO connection errors are logged server-side only.
+- **No secret leakage** — passwords, hashes, and SQL queries are never returned in API responses; raw PDO connection errors are logged server-side only.
 - **Note for production:** Add HTTPS (`secure => true` cookies) and CSRF tokens before deploying publicly.
 
 ---
