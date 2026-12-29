@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+nodejs/node_modules/
+
+# Environment secrets (NEVER commit real .env files!)
+.env
+**/.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Logs & OS noise
+npm-debug.log*
+*.log
+.DS_Store
+Thumbs.db

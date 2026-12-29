@@ -2,9 +2,13 @@
 
 A beginner-friendly learning repository and interactive case study showing how to connect an HTML web app to a MySQL database using different backend connectors.
 
-Currently implemented: **PHP (PDO)** — a **single-page Login & Full CRUD Learning Lab** with persistent DB connections, `password_hash()` / `password_verify()`, PHP `$_SESSION` auth, search & department filtering, and summary stats (`COUNT` / `GROUP BY`).
+Currently implemented:
+- **PHP (PDO)** — `http://localhost/mysql-case-study/` (Apache)
+- **Node.js (Express + `mysql2`)** — `http://localhost:3000/` (parallel server sharing the exact same `index.html` & MySQL DB)
 
-> **Roadmap:** Additional connectors (Python Flask, Node.js) will implement the same JSON API contract so the same HTML frontend can plug into any backend stack.
+Both backends implement the exact same JSON API contract and bcrypt hashing so users created in PHP can log in via Node.js (and vice versa).
+
+> **Roadmap:** Python Flask connector will be added next using the same contract.
 
 ---
 
@@ -15,6 +19,8 @@ Currently implemented: **PHP (PDO)** — a **single-page Login & Full CRUD Learn
 - [How Everything Works (PHP PDO + CRUD + Auth)](#how-everything-works-php-pdo--crud--auth)
 - [Standardized API Contract (Multi-Connector Ready)](#standardized-api-contract-multi-connector-ready)
 - [Complete Setup & Run Steps (PHP + XAMPP)](#complete-setup--run-steps-php--xampp)
+- [Complete Setup & Run Steps (Node.js + Express + mysql2)](#complete-setup--run-steps-nodejs--express--mysql2)
+- [PHP vs Node.js Comparison](#php-vs-nodejs-comparison)
 - [Using MySQL Workbench Instead of phpMyAdmin](#using-mysql-workbench-instead-of-phpmyadmin)
 - [Upgrading an Existing Plain-Text Database](#upgrading-an-existing-plain-text-database)
 - [Testing the Application](#testing-the-application)
@@ -38,11 +44,11 @@ Currently implemented: **PHP (PDO)** — a **single-page Login & Full CRUD Learn
 
 ## Connectors Status
 
-| Connector | Status | Files |
+| Connector | Status | URL / Files |
 |---|---|---|
-| PHP (PDO) | Implemented (Full CRUD + Sessions + bcrypt) | `index.html`, `api.php`, `db.php`, `database.sql` |
+| PHP (PDO) | Implemented | `http://localhost/mysql-case-study/` (`index.html`, `api.php`, `db.php`) |
+| Node.js (Express + `mysql2`) | Implemented | `http://localhost:3000/` (`nodejs/server.js`, `nodejs/db.js`, `nodejs/.env.example`) |
 | Python (Flask + MySQL Connector) | Planned | — |
-| Node.js (Express + mysql2) | Planned | — |
 
 ---
 
@@ -52,8 +58,15 @@ Currently implemented: **PHP (PDO)** — a **single-page Login & Full CRUD Learn
 mysql-login-multi-connector/
 ├── assets/
 │   └── php-pdo-architecture.png   # PHP PDO connector architecture diagram
-├── index.html                     # Single-page Login + CRUD Dashboard
-├── api.php                        # POST API endpoint (sessions, CRUD, validation)
+├── nodejs/                        # Node.js (Express + mysql2) backend
+│   ├── .env.example               # Safe template (copy to local .env; never commit .env)
+│   ├── db.js                      # mysql2/promise connection pool
+│   ├── package.json               # Node dependencies & start script
+│   ├── package-lock.json          # Locked dependency versions
+│   └── server.js                  # Express API mirroring api.php + serves ../index.html
+├── .gitignore                     # Excludes node_modules/ and .env secrets
+├── index.html                     # Shared frontend (Login + CRUD Dashboard)
+├── api.php                        # PHP POST API endpoint (sessions, CRUD, validation)
 ├── db.php                         # Persistent PHP PDO connector for MySQL
 ├── database.sql                   # SQL schema & bcrypt-hashed demo student records
 └── README.md                      # Documentation & setup guide
@@ -170,6 +183,54 @@ http://localhost/mysql-login-multi-connector/
 *(Use your actual folder name inside `htdocs` if different.)*
 
 > **Important:** Do **not** double-click `index.html` (`file://`). PHP only runs via `http://localhost/...`. The page now displays a warning banner automatically if opened via `file://`.
+
+---
+
+## Complete Setup & Run Steps (Node.js + Express + mysql2)
+
+Run the Node.js connector **in parallel** with PHP against the exact same `college_case_study.users` MySQL database (make sure MySQL is running and `database.sql` is imported first).
+
+### Step 1: Install Dependencies
+```bash
+cd nodejs
+npm install
+```
+
+### Step 2: Create Local `.env` from `.env.example`
+- **Windows (PowerShell):**
+  ```powershell
+  Copy-Item .env.example .env
+  ```
+- **macOS / Linux:**
+  ```bash
+  cp .env.example .env
+  ```
+Update `DB_USER` / `DB_PASSWORD` if your MySQL credentials differ from XAMPP defaults (`root` / blank password), and set a strong random `SESSION_SECRET`:
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+> **Security:** `.env` and `node_modules/` are listed in `.gitignore` and must **never** be committed to GitHub.
+
+### Step 3: Start the Node.js Server
+```bash
+npm start
+```
+Open **`http://localhost:3000/`** in your browser. Both **`http://localhost/mysql-case-study/`** (PHP) and **`http://localhost:3000/`** (Node.js) work side-by-side on the same live MySQL table!
+
+---
+
+## PHP vs Node.js Comparison
+
+| Layer | PHP (PDO) | Node.js (Express + `mysql2`) |
+|---|---|---|
+| Server & Port | Apache (`http://localhost/mysql-case-study/`) | Express (`http://localhost:3000/`) |
+| Connection Reuse | `PDO::ATTR_PERSISTENT => true` | `mysql.createPool({ connectionLimit: 10 })` |
+| Prepared Statements | `$pdo->prepare('... ?')` | `pool.execute('... ?', [params])` |
+| Password Hashing | `password_hash()` / `password_verify()` (`$2y$`) | `bcryptjs` (normalizes `$2y$` → `$2a$` on verify) |
+| Sessions | `$_SESSION` (`PHPSESSID`, `HttpOnly`, `SameSite=Lax`) | `express-session` (`connect.sid`, `HttpOnly`, `SameSite=Lax`) |
+| FormData Parsing | Built-in `$_POST` | `multer().none()` |
+| Config / Secrets | `db.php` | `nodejs/.env` (gitignored) + `nodejs/.env.example` |
+| Source Protection | Executed by Apache | Serves only `index.html` (blocks `/db.php`, `/.env`, etc.) |
 
 ---
 
