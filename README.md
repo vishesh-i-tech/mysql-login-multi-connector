@@ -1,42 +1,47 @@
 # mysql-login-multi-connector
 
-A beginner-friendly learning repository and case study showing how to connect an HTML form to a MySQL database using different backend connectors.
+A beginner-friendly learning repository and interactive case study showing how to connect an HTML web app to a MySQL database using different backend connectors.
 
-Currently implemented: **PHP (PDO)** with persistent database connections, client- & server-side validation, login verification against MySQL, error feedback for invalid inputs, and record insertion.
+Currently implemented: **PHP (PDO)** — upgraded into a **single-page Login & Full CRUD Learning Lab** with persistent DB connections, `password_hash()` / `password_verify()`, PHP `$_SESSION` auth, search & department filtering, summary stats (`COUNT` / `GROUP BY`), and a **Live SQL Query Inspector**.
 
-> **Roadmap:** Additional connectors (Python Flask, Node.js) will be added to compare the same workflow across stacks.
+> **Roadmap:** Additional connectors (Python Flask, Node.js) will implement the same JSON API contract so the same HTML frontend can plug into any backend stack.
 
 ---
 
 ## Table of Contents
-- [Case Study Objectives](#case-study-objectives)
+- [Features & Case Study Objectives](#features--case-study-objectives)
 - [Connectors Status](#connectors-status)
 - [Project Structure](#project-structure)
-- [How the PHP PDO Connector Works](#how-the-php-pdo-connector-works)
-- [Prerequisites](#prerequisites)
+- [How Everything Works (PHP PDO + CRUD + Auth)](#how-everything-works-php-pdo--crud--auth)
+- [Standardized API Contract (Multi-Connector Ready)](#standardized-api-contract-multi-connector-ready)
 - [Complete Setup & Run Steps (PHP + XAMPP)](#complete-setup--run-steps-php--xampp)
 - [Using MySQL Workbench Instead of phpMyAdmin](#using-mysql-workbench-instead-of-phpmyadmin)
+- [Upgrading an Existing Plain-Text Database](#upgrading-an-existing-plain-text-database)
 - [Testing the Application](#testing-the-application)
-- [Validation & Error Handling](#validation--error-handling)
+- [Security Highlights](#security-highlights)
 - [Troubleshooting](#troubleshooting)
-- [Security Note (Learning Only)](#security-note-learning-only)
 
 ---
 
-## Case Study Objectives
-- Connect an HTML frontend to a MySQL database via a backend connector (PHP PDO).
-- Fetch and verify only records that actually exist in the database.
-- Display a clear error message when invalid credentials or incomplete inputs are submitted.
-- Apply both client-side and server-side validation.
-- Reuse the database connection automatically via persistent connections so the app connects to MySQL seamlessly on every `localhost` request (as long as the MySQL service is running in the background).
+## Features & Case Study Objectives
+- **Authentication (`$_SESSION` + bcrypt):** Login verifies credentials using `password_verify()`, regenerates the session ID on login, restores active sessions on refresh (`action=me`), and blocks all CRUD actions when logged out (`HTTP 401`).
+- **Full CRUD Operations:**
+  - **Create (`INSERT`):** Add new student modal with bcrypt password hashing (`password_hash()`).
+  - **Read (`SELECT`):** Single-page Students Directory table with live **search** (`LIKE`) and **department filter**.
+  - **Update (`UPDATE`):** Edit modal for Name, Email, Department, and optional password reset (leaves existing hash untouched if blank).
+  - **Delete (`DELETE`):** Confirmation modal showing the exact `DELETE` SQL preview; blocks deleting your own active account.
+- **Summary Stats Cards:** Real-time counts from SQL aggregates (`COUNT(*)` and `GROUP BY department`).
+- **Live SQL Query Inspector:** Collapsible bottom panel displaying the parameterized SQL template, masked parameters, HTTP status code, affected rows, and execution time (`ms`).
+- **Persistent Connection:** Uses `PDO::ATTR_PERSISTENT => true` so PHP reuses the MySQL connection across requests on `localhost` (as long as the MySQL service is running in the background).
+- **Beginner-Friendly Safeguards:** Automatic `file://` warning banner, `try/catch` fetch error handling, toast alerts, and XSS-safe DOM rendering (`textContent`).
 
 ---
 
 ## Connectors Status
 
-| Connector | Status | Folder / Files |
+| Connector | Status | Files |
 |---|---|---|
-| PHP (PDO) | Implemented | `index.html`, `api.php`, `db.php` |
+| PHP (PDO) | Implemented (Full CRUD + Sessions + bcrypt) | `index.html`, `api.php`, `db.php`, `database.sql` |
 | Python (Flask + MySQL Connector) | Planned | — |
 | Node.js (Express + mysql2) | Planned | — |
 
@@ -48,127 +53,117 @@ Currently implemented: **PHP (PDO)** with persistent database connections, clien
 mysql-login-multi-connector/
 ├── assets/
 │   └── php-pdo-architecture.png   # PHP PDO connector architecture diagram
-├── index.html                     # Frontend UI (Login + Add Record forms) & Fetch API calls
-├── api.php                        # Backend POST endpoint (login & register actions)
+├── index.html                     # Single-page Login + CRUD Dashboard + Live SQL Inspector
+├── api.php                        # POST API endpoint (sessions, CRUD, validation, SQL meta)
 ├── db.php                         # Persistent PHP PDO connector for MySQL
-├── database.sql                   # SQL schema & sample student seed record
+├── database.sql                   # SQL schema & bcrypt-hashed demo student records
 └── README.md                      # Documentation & setup guide
 ```
 
 ---
 
-## How the PHP PDO Connector Works
+## How Everything Works (PHP PDO + CRUD + Auth)
 
-Because browsers **cannot** talk directly to MySQL securely, **PHP** acts as the middle layer (connector) between the HTML page and the MySQL database.
+Because browsers **cannot** connect directly to MySQL securely, **PHP** acts as the middle layer (connector) between the HTML page and the MySQL database.
 
 ![How the PHP PDO Connector Works](assets/php-pdo-architecture.png)
 
-### Step-by-Step Flow
+### 1. Database Connection (`db.php`)
+- Uses **PDO (PHP Data Objects)** with four key options:
+  - `PDO::ATTR_PERSISTENT => true`: Reuses an existing DB connection across requests instead of reconnecting from scratch every time. *(The MySQL server service still must be running in the background.)*
+  - `PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION`: Throws exceptions on DB errors so the API can handle them cleanly.
+  - `PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC`: Returns rows as clean key-value arrays.
+  - `PDO::ATTR_EMULATE_PREPARES => false`: Enables native MySQL prepared statements.
+- Connection failures are logged server-side (`error_log()`) and return a clean HTTP `500` JSON error without leaking raw database internals.
 
-1. **Database Connection (`db.php`)**
-   - Uses **PDO (PHP Data Objects)** — PHP's built-in database abstraction layer — to connect to MySQL:
-     ```php
-     $pdo = new PDO(
-         "mysql:host=$host;dbname=$dbname;charset=utf8mb4",
-         $username,
-         $password,
-         [
-             PDO::ATTR_PERSISTENT => true,
-             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
-         ]
-     );
-     ```
-   - `PDO::ATTR_PERSISTENT => true`: Tells PHP to **reuse an existing database connection** across requests instead of opening a brand-new connection every time. *(Note: The MySQL server itself still needs to be running in the background.)*
-   - `PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION`: Throws exceptions on DB errors so they can be caught cleanly and returned as JSON.
-   - `PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC`: Returns rows as clean key-value arrays (e.g., `$user['full_name']`).
-   - If the connection fails, `db.php` responds with HTTP `500` and a JSON error message.
+### 2. Why `password_hash()` and `password_verify()`?
+Instead of storing plain-text passwords like `pass1234` directly in MySQL:
+- On **Create / Update** (when a new password is entered):
+  ```php
+  $passwordHash = password_hash($password, PASSWORD_DEFAULT); // 60-char bcrypt hash
+  ```
+  Each call generates a unique random salt automatically, so even two users with the same password get **different** hashes in MySQL.
+- On **Login**:
+  ```php
+  $stmt = $pdo->prepare('SELECT id, full_name, email, password, department FROM users WHERE email = ?');
+  $stmt->execute([$email]);
+  $userRow = $stmt->fetch();
 
-2. **Frontend Form Submission (`index.html`)**
-   - Intercepts form submit with `e.preventDefault()` so the page does not reload.
-   - Wraps inputs in `FormData`, appends `action=login` (or `action=register`), and sends a `POST` request via `fetch('api.php', ...)`.
+  if (!$userRow || !password_verify($password, $userRow['password'])) {
+      // Return HTTP 401
+  }
+  ```
+  Notice the SQL query looks up the user by **email only**, then PHP verifies the entered password against the stored bcrypt hash using `password_verify()`. Passwords and hashes are **never** sent back to the frontend or printed in the SQL Inspector.
 
-3. **Request Handling & Prepared Statements (`api.php`)**
-   - Loads the connection using `require_once 'db.php';`.
-   - Checks `$_POST['action']`:
-     - **`login`**: Checks for empty fields, then runs a prepared `SELECT` query with `?` placeholders:
-       ```php
-       $stmt = $pdo->prepare(
-           'SELECT id, full_name, email, department FROM users WHERE email = ? AND password = ?'
-       );
-       $stmt->execute([$email, $password]);
-       $user = $stmt->fetch();
-       ```
-       Using prepared statements prevents SQL injection by separating SQL logic from user input.
-       - If a matching row exists → returns JSON with `success: true` and the `user` object.
-       - If no row matches → returns HTTP `401` with `success: false` and an error message.
-     - **`register`**: Validates all four fields (`full_name`, `email`, `password`, `department`), then runs a prepared `INSERT` query. If the email already exists (`SQLSTATE 23000`), it returns `"Email already exists in database."`.
+### 3. Sessions (`$_SESSION`) & Protected Endpoints
+- On valid login, PHP calls `session_regenerate_id(true)` and stores `$_SESSION['user_id']` in an `HttpOnly`, `SameSite=Lax` session cookie.
+- When `index.html` loads or refreshes, it calls `action=me` to restore the logged-in user seamlessly.
+- `list`, `create`, `update`, and `delete` all call `require_auth()` — unauthenticated requests receive HTTP `401`.
+- Clicking **Logout** destroys the server session and clears the cookie.
 
-4. **UI Update (`index.html`)**
-   - Reads the JSON response from `api.php`.
-   - On login success: hides `#loginSection`, reveals `#dashboardSection`, and displays the fetched `id`, `full_name`, `email`, and `department`.
-   - On failure: displays the error message in red below the form.
+### 4. Full CRUD & Live SQL Inspector (`api.php` + `index.html`)
+- Every user action sends a `POST` request with `FormData` to `api.php` via `fetch()`.
+- `api.php` validates inputs, runs native **prepared statements** (`?` placeholders), measures query duration in `ms`, and returns both the data and a `meta` object (`action`, `status`, `sql`, masked `params`, `affected_rows`, `duration_ms`).
+- `index.html` updates the table and summary stats safely using `document.createElement` + `textContent` (no `innerHTML` with database content) and appends the query to the collapsible **Live SQL Query Inspector**.
 
 ---
 
-## Prerequisites
-- **XAMPP** (includes Apache + PHP with `pdo_mysql` + MySQL/MariaDB) — [Download XAMPP](https://www.apachefriends.org/)
-- *(Optional)* **MySQL Workbench** — if you prefer managing the database with Workbench instead of phpMyAdmin
-- Any modern web browser (Chrome, Edge, Firefox)
+## Standardized API Contract (Multi-Connector Ready)
+
+Every `POST` request to `api.php` accepts `action` and returns the same JSON envelope (ready to reuse in Flask and Node.js):
+
+```json
+{
+  "success": true,
+  "message": "Students loaded from MySQL.",
+  "data": { "students": [], "stats": { "total": 3, "by_department": {} } },
+  "meta": {
+    "action": "list",
+    "status": 200,
+    "sql": "SELECT id, full_name, email, department FROM users ORDER BY id DESC",
+    "params": [],
+    "affected_rows": 3,
+    "duration_ms": 1.15
+  }
+}
+```
+
+| Action | Auth Required | SQL Operation | Success Status |
+|---|---|---|---|
+| `me` | No | `SELECT ... WHERE id = ?` (if session exists) | `200` |
+| `login` | No | `SELECT ... WHERE email = ?` + `password_verify()` | `200` (or `401`) |
+| `logout` | No | Destroys PHP session | `200` |
+| `list` | Yes | `SELECT ... LIKE ? / department = ?` + `COUNT` / `GROUP BY` | `200` |
+| `create` | Yes | `INSERT INTO users ...` (`password_hash`) | `201` (or `409` duplicate) |
+| `update` | Yes | `UPDATE users SET ... WHERE id = ?` (optional password) | `200` (or `404` / `409`) |
+| `delete` | Yes | `DELETE FROM users WHERE id = ?` (blocks self-delete) | `200` (or `400` / `404`) |
 
 ---
 
 ## Complete Setup & Run Steps (PHP + XAMPP)
 
-### Step 1: Clone or Copy the Project into XAMPP's `htdocs` Folder
+### Step 1: Clone or Copy into XAMPP's `htdocs` Folder
 ```bash
 git clone https://github.com/vishesh-i-tech/mysql-login-multi-connector.git
 ```
-Place the folder inside XAMPP's web root directory:
-
-- **Windows:** `C:\xampp\htdocs\mysql-login-multi-connector\`
+Place the project inside:
+- **Windows:** `C:\xampp\htdocs\mysql-login-multi-connector\` (or `C:\xampp\htdocs\mysql-case-study\`)
 - **macOS:** `/Applications/XAMPP/xamppfiles/htdocs/mysql-login-multi-connector/`
 - **Linux:** `/opt/lampp/htdocs/mysql-login-multi-connector/`
 
-*(Make sure `index.html`, `api.php`, and `db.php` are directly inside that folder.)*
-
 ### Step 2: Start Apache and MySQL
-1. Open the **XAMPP Control Panel**.
-2. Click **Start** next to **Apache**.
-3. Click **Start** next to **MySQL**.
-4. Wait until both show a green status background.
+1. Open the **XAMPP Control Panel** and start **Apache** and **MySQL** (or install/enable both as automatic Windows Services so you don't have to start them manually).
 
-*(Tip: To avoid starting MySQL manually every time on Windows, you can run MySQL as a Windows Service or enable autostart modules in XAMPP Control Panel → Config.)*
+### Step 3: Import `database.sql`
+1. Open `http://localhost/phpmyadmin`.
+2. Go to **Import** and select [`database.sql`](database.sql) (or paste its contents into the **SQL** tab).
+3. This creates `college_case_study.users` and inserts 3 bcrypt-hashed demo accounts (all using password `pass1234`):
+   - `aarav@example.com` (`Computer Science`)
+   - `priya@example.com` (`Information Technology`)
+   - `rohan@example.com` (`Electronics`)
 
-### Step 3: Create the Database and Table
-1. Open your browser and go to `http://localhost/phpmyadmin`.
-2. Either click the **Import** tab and upload [`database.sql`](database.sql), **or** open the **SQL** tab and run:
-
-```sql
-CREATE DATABASE IF NOT EXISTS college_case_study
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE college_case_study;
-
-CREATE TABLE IF NOT EXISTS users (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  full_name VARCHAR(100) NOT NULL,
-  email VARCHAR(150) NOT NULL UNIQUE,
-  password VARCHAR(255) NOT NULL,
-  department VARCHAR(100) NOT NULL
-);
-
-INSERT INTO users (full_name, email, password, department)
-VALUES ('Aarav Sharma', 'aarav@example.com', 'pass1234', 'Computer Science')
-ON DUPLICATE KEY UPDATE full_name = VALUES(full_name);
-```
-
-> **Note:** The `UNIQUE` constraint on `email` is required so duplicate email registrations trigger SQLSTATE `23000`, which `api.php` catches and reports cleanly.
-
-### Step 4: Verify Database Credentials in `db.php`
-By default, XAMPP uses `root` with a blank password, which already matches `db.php`:
-
+### Step 4: Verify Credentials in `db.php`
+Default XAMPP settings already match:
 ```php
 $host = '127.0.0.1';
 $dbname = 'college_case_study';
@@ -176,77 +171,73 @@ $username = 'root';
 $password = ''; // Default XAMPP MySQL password is blank
 ```
 
-If your MySQL setup has a password or a different port, update `db.php` accordingly (e.g., for custom port: `"mysql:host=$host;port=3307;dbname=$dbname;charset=utf8mb4"`).
-
-### Step 5: Open the App on Localhost
-Open your browser and visit:
-
+### Step 5: Open on `localhost`
+Visit:
 ```text
 http://localhost/mysql-login-multi-connector/
 ```
+*(Use your actual folder name inside `htdocs` if different.)*
 
-*(If you placed the files inside a different folder name under `htdocs`, e.g. `mysql-case-study`, use that folder name in the URL.)*
-
-> **Important:** Always open the page through `http://localhost/...`, **not** by double-clicking `index.html` (`file://...`). PHP files only execute when served by Apache.
+> **Important:** Do **not** double-click `index.html` (`file://`). PHP only runs via `http://localhost/...`. The page now displays a warning banner automatically if opened via `file://`.
 
 ---
 
 ## Using MySQL Workbench Instead of phpMyAdmin
-You can use **MySQL Workbench** to create and view the database instead of phpMyAdmin:
+1. Avoid port `3306` conflicts: either stop MySQL in XAMPP while running standalone MySQL Server (keep **Apache** running in XAMPP and update `$username`/`$password` in `db.php`), or point Workbench directly to XAMPP's running MySQL (`127.0.0.1:3306`, user `root`, blank password).
+2. Open [`database.sql`](database.sql) in Workbench, execute it, and refresh **Schemas** to verify `college_case_study.users`.
 
-1. **Avoid port `3306` conflicts:**
-   - **Option A (Simplest):** Stop MySQL in XAMPP and keep only standalone MySQL Server running (on port `3306`), while **Apache stays started in XAMPP**. Set your standalone MySQL `username` and `password` inside `db.php`.
-   - **Option B:** Connect MySQL Workbench directly to XAMPP's running MySQL (`127.0.0.1`, port `3306`, user `root`, blank password).
-2. Open [`database.sql`](database.sql) in a Workbench SQL tab (or paste the SQL from Step 3).
-3. Click **Execute** (lightning icon), then refresh the **Schemas** panel to confirm `college_case_study.users` exists.
+---
+
+## Upgrading an Existing Plain-Text Database
+If you already had rows with plain-text passwords from the earlier version of this project, save and run this one-time script (or pipe it into `C:\xampp\php\php.exe`) from the project folder:
+
+```php
+<?php
+require 'db.php';
+$update = $pdo->prepare('UPDATE users SET password = ? WHERE id = ?');
+foreach ($pdo->query('SELECT id, password FROM users') as $row) {
+    if (!password_get_info($row['password'])['algo']) {
+        $update->execute([password_hash($row['password'], PASSWORD_DEFAULT), $row['id']]);
+    }
+}
+echo "Migration complete.\n";
+```
+
+Or simply drop/re-import [`database.sql`](database.sql) for a fresh demo table.
 
 ---
 
 ## Testing the Application
 
-| Test Case | Input | Expected Output |
+| Test Case | Input / Action | Expected Result |
 |---|---|---|
-| **Valid Login** | `aarav@example.com` / `pass1234` | Shows **Verified Profile** with ID, Name, Email, Department from MySQL |
-| **Wrong Password** | `aarav@example.com` / `wrongpass` | `Validation failed: Invalid email or password.` (HTTP `401`) |
-| **Unknown Email** | `nobody@example.com` / `pass1234` | `Validation failed: Invalid email or password.` (HTTP `401`) |
-| **Short Password (< 4 chars)** | `aarav@example.com` / `12` | Blocked by browser client-side validation (`minlength="4"`) |
-| **Add New Record** | Fill Name, Email, Password, Department | `Data stored in MySQL successfully!` (try logging in with the new user) |
-| **Duplicate Email** | Add a record using `aarav@example.com` | `Email already exists in database.` |
+| **Valid Login** | `aarav@example.com` / `pass1234` | Opens dashboard, sets session cookie, SQL log shows `HTTP 200` |
+| **Wrong Password** | `aarav@example.com` / `wrongpass` | Error message, SQL log shows `HTTP 401` (password never leaked) |
+| **Page Refresh** | Press `F5` after logging in | Stays logged in via `action=me` session restore |
+| **Search & Filter** | Type `aarav` or select `Electronics` | Table filters live via `LIKE` / `department = ?` |
+| **Create Student** | Click `+ Add Student` and submit | `HTTP 201`, password stored as bcrypt hash (`[bcrypt hash]` in log) |
+| **Duplicate Email** | Add a student using `aarav@example.com` | `HTTP 409` (`SQLSTATE 23000`) shown inside the modal |
+| **Update Student** | Click `Edit`, change dept, leave password blank | `HTTP 200`, existing bcrypt hash preserved untouched |
+| **Delete Self** | Look at your own `"You"` row | Delete button disabled (backend also blocks with `HTTP 400`) |
+| **Delete Other Student** | Click `Delete` on another row → confirm | `HTTP 200`, row removed, summary stats update immediately |
+| **Unauth API Call** | `GET http://localhost/.../api.php` | `HTTP 405 Method Not Allowed` |
 
 ---
 
-## Validation & Error Handling
-
-| Layer | Validation / Check | Where |
-|---|---|---|
-| Client-side | `required` fields, valid email (`type="email"`), password `minlength="4"` | `index.html` |
-| Server-side | Empty field checks for both `login` and `register` | `api.php` |
-| Database | `UNIQUE` constraint on `email` (catches SQLSTATE `23000`) | `users` table + `api.php` |
-| Auth check | Returns HTTP `401` JSON error on invalid credentials | `api.php` |
-| Connection | Returns HTTP `500` JSON error if MySQL is unreachable | `db.php` |
+## Security Highlights
+- **Prepared statements** (`ATTR_EMULATE_PREPARES => false`) with `?` placeholders prevent SQL injection.
+- **bcrypt password hashing** via `password_hash()` / `password_verify()`.
+- **Session hardening** via `HttpOnly`, `SameSite=Lax`, and `session_regenerate_id(true)`.
+- **No XSS** — all DB-sourced values are inserted via `textContent`, never `innerHTML`.
+- **No secret leakage** — passwords/hashes are never returned in API responses or SQL Inspector params; raw PDO connection errors are logged server-side only.
+- **Note for production:** Add HTTPS (`secure => true` cookies) and CSRF tokens before deploying publicly.
 
 ---
 
 ## Troubleshooting
-
-- **`Database connection failed: SQLSTATE[HY000] [2002]`**
-  - MySQL is not running. Start MySQL from XAMPP Control Panel or Windows Services (`services.msc`).
-- **`SQLSTATE[HY000] [1045] Access denied for user 'root'`**
-  - Your MySQL `root` account has a password set. Update `$password` in `db.php`.
-- **`SQLSTATE[HY000] [1049] Unknown database 'college_case_study'`**
-  - The database hasn't been created yet. Import `database.sql` or run the SQL script from Step 3.
-- **Fetching `api.php` fails or downloads the PHP file instead of executing it**
-  - You opened `index.html` directly via `file://`. Use `http://localhost/mysql-login-multi-connector/` with Apache running.
-- **`could not find driver` error**
-  - Enable `extension=pdo_mysql` in `C:\xampp\php\php.ini` (remove the leading `;`) and restart Apache.
-- **XAMPP MySQL won't start (port `3306` in use)**
-  - Another MySQL Server (e.g., installed with MySQL Workbench) is already using port `3306`. Either use that server directly or change one of their ports.
-
----
-
-## Security Note (Learning Only)
-This project is designed strictly for **local learning and college case studies**. Before using similar code in a real/production application:
-- Hash passwords with `password_hash()` and verify them with `password_verify()` (do not store plain-text passwords).
-- Use server-side sessions (`$_SESSION`) so the `register` endpoint cannot be called without authentication.
-- Render user fields with `textContent` instead of `innerHTML` to prevent XSS.
-- Log database errors server-side instead of exposing `$e->getMessage()` in API responses.
+- **Opened via `file://` warning banner:** Use `http://localhost/mysql-login-multi-connector/` with Apache running.
+- **`Database connection failed` (`HTTP 500`):** Start MySQL in XAMPP or Windows Services (`services.msc`) and verify `$username`/`$password` in `db.php`.
+- **Invalid password even for `aarav@example.com` / `pass1234`:** Your existing DB may still contain plain-text passwords — see [Upgrading an Existing Plain-Text Database](#upgrading-an-existing-plain-text-database).
+- **`Unknown database 'college_case_study'`:** Import [`database.sql`](database.sql) first.
+- **`could not find driver`:** Enable `extension=pdo_mysql` in `C:\xampp\php\php.ini` and restart Apache.
+- **Port `3306` conflict:** Only one MySQL server can listen on port `3306` at a time.
